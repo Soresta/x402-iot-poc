@@ -1,9 +1,8 @@
 import "dotenv/config";
-import { wrapFetchWithPayment, decodePaymentResponseHeader } from "@x402/fetch";
-import { x402Client } from "@x402/core/client";
-import { registerExactEvmScheme } from "@x402/evm/exact/client";
+import { decodePaymentResponseHeader } from "@x402/fetch";
 import { privateKeyToAccount } from "viem/accounts";
 import { readBuyerPrivateKey } from "./buyer-key.mjs";
+import { payingFetch } from "./purchase.mjs";
 
 // RESOURCE_URL wins when set (the Week 2 behaviour). Otherwise buy a reading from
 // SELLER_URL, which is what QUICKSTART.md tells people to set. Until 2026-09-14
@@ -16,15 +15,18 @@ const account = privateKeyToAccount(readBuyerPrivateKey());
 console.log("buyer:", account.address);
 console.log("resource:", RESOURCE_URL);
 
-const client = new x402Client();
-registerExactEvmScheme(client, { signer: account });
-
-const paidFetch = wrapFetchWithPayment(fetch, client);
+// Without a limit the client signs whatever amount the seller's 402 asks for.
+const MAX_PER_CALL = Number(process.env.MAX_PER_CALL || "0.002");
+const { fetch: paidFetch, state } = payingFetch(account, MAX_PER_CALL);
 
 let res;
 try {
   res = await paidFetch(RESOURCE_URL, { method: "GET" });
 } catch (err) {
+  if (state.refused) {
+    console.error(`\nNot paid: the seller asked for more than MAX_PER_CALL ($${MAX_PER_CALL}), or for something other than testnet USDC.`);
+    process.exit(1);
+  }
   if (err?.cause?.code === "ECONNREFUSED") {
     const source = process.env.RESOURCE_URL ? "RESOURCE_URL" : "SELLER_URL";
     console.error(

@@ -18,6 +18,12 @@ Start with **[VERIFICATION.md](./VERIFICATION.md)** for what works and
 | [`OPEN-ITEMS.md`](./OPEN-ITEMS.md) | Only what is still open, plus a done / not-done summary for the manager. Closed items live in `VERIFICATION.md` and the CHANGELOG |
 | [`PENDING-HUMAN-TESTS.md`](./PENDING-HUMAN-TESTS.md) | The checks still needing a person (rehearsals, video, 24 h run, publish wave), with exact steps |
 
+## Added after the programme
+
+| File | What it answers |
+|---|---|
+| [`post-sprint/PHONE-SENSOR-AND-AI-BUYER.md`](./post-sprint/PHONE-SENSOR-AND-AI-BUYER.md) | Why a phone became the sensor and Claude a buyer, what was decided, and the limits |
+
 ## 2. Evidence
 
 | Path | Contents |

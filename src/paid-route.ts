@@ -28,7 +28,7 @@ import type { MiddlewareHandler } from "hono";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { HTTPFacilitatorClient } from "@x402/core/server";
-import { verifyPresentedMandate } from "./mandate";
+import { verifyPresentedMandate, type MandateBody } from "./mandate";
 
 export const DOCS_URL = "https://github.com/Soresta/x402-iot-poc#errors";
 const NETWORK = "eip155:84532";
@@ -48,6 +48,17 @@ export interface PaidRouteConfig {
    * asked to sign anything.
    */
   validate?: (c: any) => { status: 400; error: string } | null;
+  /** Optional. Runs after a payment settled and its receipt was written. */
+  onSettled?: (c: any, settlement: Settlement) => Promise<void>;
+}
+
+export interface Settlement {
+  txHash: string;
+  payer: string | null;
+  amount: string;
+  timestamp: string;
+  /** The buyer's mandate, if it presented one. Already verified. */
+  mandate: MandateBody | null;
 }
 
 /** Read the signed payment proof off the request.
@@ -249,6 +260,7 @@ export function createPaidRoute(config: PaidRouteConfig): MiddlewareHandler {
     }
 
     // --- 401 / 403: identity and authorization, before any money moves -------
+    let mandate: MandateBody | null = null;
     const mandateHeader =
       c.req.header("X-Agent-Mandate") || c.req.header("x-agent-mandate");
 
@@ -262,6 +274,7 @@ export function createPaidRoute(config: PaidRouteConfig): MiddlewareHandler {
       if (!result.ok) {
         return c.json({ error: result.error, docs_url: DOCS_URL }, result.status);
       }
+      mandate = result.mandate.body;
     } else if (String(env.REQUIRE_MANDATE) === "true") {
       return c.json({ error: "mandate_required", docs_url: DOCS_URL }, 403);
     }
@@ -301,7 +314,17 @@ export function createPaidRoute(config: PaidRouteConfig): MiddlewareHandler {
 
       if (paymentResponse && env.IOT_KV) {
         try {
-          await recordSettlement(c, paymentResponse, price, config.resource);
+          const settled = await recordSettlement(c, paymentResponse, price, config.resource);
+          if (settled && config.onSettled) {
+            const { transaction, payer } = decodeB64Json(paymentResponse);
+            await config.onSettled(c, {
+              txHash: transaction,
+              payer: payer ?? null,
+              amount: price,
+              timestamp: new Date().toISOString(),
+              mandate,
+            });
+          }
         } catch {
           // A receipt we failed to write must never turn a paid, delivered
           // request into an error for the buyer.

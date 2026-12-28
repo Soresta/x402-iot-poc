@@ -15,17 +15,20 @@
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.12.4",
     "@types/node": "^26.1.1",
+    "esbuild": "0.27.3",
     "typescript": "^5.5.2",
     "vitest": "~3.2.0",
     "wrangler": "^4.110.0"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
     "@x402/core": "^2.19.0",
     "@x402/evm": "^2.19.0",
     "@x402/fetch": "^2.19.0",
     "@x402/hono": "^2.19.0",
     "dotenv": "^17.4.2",
     "hono": "^4.12.32",
+    "motion": "^15.0.3",
     "viem": "^2.55.8"
   }
 }

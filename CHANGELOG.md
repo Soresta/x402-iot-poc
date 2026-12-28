@@ -13,6 +13,42 @@ USDC. No release has ever been wired for real value.
 
 ## [Unreleased]
 
+Work done in December 2026, after the nine-week programme ended. Deployed 2026-12-28
+as `671737ea`. Not yet tried with a real phone or from a Claude session.
+
+### Fixed: the buyer signed whatever the seller asked for
+
+The buyer compared its limits with the price in the Agent Card. The x402 client
+then signed the amount in the `402`, which nobody compared with anything. Shown on
+2026-12-28 with a stand-in seller and an empty wallet: advertised `$0.001`, asked for
+`$5.00`, got a signature for `$5.00`. The per-call limit and the 24-hour cap therefore
+held only against honest sellers. All buyers now go through `buyer/purchase.mjs`,
+which refuses to sign for more than the advertised price, for any other token or
+network, or for a resource on another site. `pay.mjs` had the same hole and is limited
+by `MAX_PER_CALL`.
+
+Also fixed there: two purchases started at the same moment could both fit under a cap
+with room for one, and a request that failed before anything was signed was counted as
+spent.
+
+### Added
+
+- **A real sensor.** A phone measures vibration, signs one reading a second with a key
+  it cannot export, and the seller sells the last 30 seconds at `GET /api/vibration`.
+  Nothing is for sale while no phone is connected.
+- **A buyer that decides.** `buyer/mcp-server.mjs` lets Claude look at the catalogue, buy
+  and check its spending. The limits are in code that Claude cannot reach.
+- **A new demo page**, in English and Turkish. Unpaid readings are shown without a value,
+  and the server does not send one. A payment opens them.
+- 37 tests and 5 mutations.
+
+### Changed
+
+- The pages are static files built from `web/`; `src/demo.ts` keeps only the feed.
+- The test suite no longer needs a Cloudflare login.
+- `mutation-check.mjs` counted a suite that never started as a caught mutation. It now
+  counts only a test that ran and failed.
+
 ### Documentation
 
 - **Friday demos #1–#8 and the W4 midpoint gate recorded as held**: online meetings, with a weekly report each week and the manager reviewing the repo. Recorded as reported by the intern on 2026-09-15; it corrects the "NOT HELD" entries in the W4–W8 reports, each of which now carries a dated correction note. Programme tasks: 41 of 56, 261 of 360 h. Demo Day is still open.

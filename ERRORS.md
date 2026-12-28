@@ -31,6 +31,15 @@ All error responses follow the structured format:
 | `facilitator_error` | 503 | Unexpected error communicating with the facilitator | Retry; if persistent, check facilitator URL |
 | `rate_limit_exceeded` | 429 | Too many requests from this payer, or from this IP, within the window | Wait for the `Retry-After` interval. Two buckets: per payer (`RATE_LIMIT_QUOTA`) and per IP (`IP_RATE_LIMIT_QUOTA`) |
 | `device_twin_error` | 503 | Durable Object failed to return a reading | Retry; the DO self-heals on the next tick |
+| `phone_offline` | 503 | No phone is connected, so there is no vibration data to sell | Retry later. **You were not charged**, and normally not even asked to sign |
+| `phone_pairing_not_configured` | 503 | `PHONE_PAIR_CODE` is not set on the Worker | Run `node scripts/generate-pair-code.mjs --yes`. Failing closed is deliberate: otherwise anyone could become the sensor |
+| `phone_pair_code_invalid` | 401 | Wrong pairing code | Check the code. Ten attempts per 10 minutes, then `rate_limit_exceeded` |
+| `phone_key_invalid` | 400 | The pairing request did not carry a P-256 public key | Send `public_key` as a JWK with `kty`, `crv`, `x`, `y` |
+| `phone_reading_malformed` | 400 | The reading is not the expected JSON, or a value is outside 0 to 1000 m/s² | Send `{ payload, signature }`, with `session`, `n`, `rms` and `peak` in the payload |
+| `phone_signature_invalid` | 401 | The signature does not match the paired phone's key | Sign the exact payload text with the paired key |
+| `phone_session_ended` | 401 | Another phone was paired after this one | Pair again |
+| `phone_reading_replayed` | 409 | `n` is not greater than the last one accepted | Increase `n` with every reading |
+| `phone_too_fast` | 429 | Less than 0.4 s since the last reading | Send one reading a second |
 | `kv_unavailable` | 503 | KV namespace not reachable | Infrastructure issue; retry later |
 | `mandate_wrong_seller` | 403 | The mandate authorizes spending with a different seller | Present a mandate whose `seller` is this origin |
 | `inference_unavailable` | 503 | The Workers AI binding is not configured | Infrastructure issue; retry after `Retry-After` |
