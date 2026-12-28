@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Phone sensor</title>
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#eef2f0" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body class="phone">
+  <header class="bar">
+    <span class="brand">x402 sensor</span>
+    <div class="lang" role="group" aria-label="Language / Dil">
+      <button type="button" data-lang="en" lang="en">EN</button>
+      <button type="button" data-lang="tr" lang="tr">TR</button>
+    </div>
+  </header>
+  <main>
+    <form id="connect" novalidate>
+      <h1 data-t="pTitle">Use this phone as the sensor</h1>
+      <p data-t="pText">It sends how much it is shaking, once a second. Nothing else leaves the phone: no sound, no location.</p>
+      <div id="code-row">
+        <label for="code" data-t="pCode">Pairing code</label>
+        <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="p-status" />
+      </div>
+      <button type="submit" id="go" data-t="pConnect">Connect</button>
+      <button type="button" id="other" class="plain" data-t="pOther" hidden>Enter a new code</button>
+    </form>
+    <section id="running" hidden>
+      <p id="p-live" class="p-live" data-t="pLive">Sending</p>
+      <p class="big"><span id="value">0.00</span> <small>m/s²</small></p>
+      <div id="bars" class="bars" aria-hidden="true"></div>
+      <p data-t="pKeep">Lay the phone on the table and keep this page open. Tap the table to see it move.</p>
+      <button type="button" id="stop" class="plain" data-t="pStop">Stop</button>
+    </section>
+    <p id="p-status" class="p-status" role="alert"></p>
+  </main>
+  <script type="module" src="/assets/sensor.js"></script>
+</body>
+</html>

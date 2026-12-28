@@ -1,6 +1,6 @@
 # x402-iot-poc
 
-An HTTP API whose customers are software. It sells two things, simulated IoT sensor readings and model inferences, to autonomous agents that have no account, no API key and no prior relationship with it. A request without payment gets `402 Payment Required` with machine-readable terms. The buyer signs an authorization and retries, and the payment settles on-chain before anything is served.
+An HTTP API whose customers are software. It sells simulated IoT sensor readings, model inferences and, while a phone is connected, real vibration data, to autonomous agents that have no account, no API key and no prior relationship with it. A request without payment gets `402 Payment Required` with machine-readable terms. The buyer signs an authorization and retries, and the payment settles on-chain before anything is served.
 
 **Testnet only.** Everything runs on Base Sepolia with faucet USDC. These tokens have no real value, and nothing in this repo is wired to real value.
 
@@ -84,15 +84,16 @@ The order matters, and this project got it wrong for six weeks. **The idempotenc
 |---|---|---|
 | `GET /api/readings` | `$0.001` | one sensor reading from the `DeviceTwin` Durable Object |
 | `GET /api/inference?text=…` | `$0.002` | one sentiment classification on Workers AI |
+| `GET /api/vibration` | `$0.001` | the last 30 seconds of vibration from a real phone, every reading signed by it. `503 phone_offline`, before any payment is asked for, when no phone is connected |
 | `GET /reading` | `$0.001` | the first x402 route (Week 2), preserved unchanged |
 
-Both priced resources run one shared gate, in this order: input `400` → rate limit `429` → identity `401` / mandate `403` → payment screen `402` → facilitator verify → replay protection → the resource → settlement → receipt. A facilitator error is `503` with `Retry-After`. Sharing one gate means a control cannot exist on one route and be missing from the other.
+All priced resources run one shared gate, in this order: input `400` → rate limit `429` → identity `401` / mandate `403` → payment screen `402` → facilitator verify → replay protection → the resource → settlement → receipt. A facilitator error is `503` with `Retry-After`. Sharing one gate means a control cannot exist on one route and be missing from the other.
 
 ### Free: discovery, negotiation and observability
 
 | Route | Returns |
 |---|---|
-| `GET /.well-known/agent-card.json` | A2A Agent Card: both skills, prices, payment terms, signature |
+| `GET /.well-known/agent-card.json` | A2A Agent Card: skills, prices, payment terms, signature |
 | `GET /.well-known/jwks.json` | the card's public signing key |
 | `GET /api/negotiate?resource=&offer=` | accept or decline a counter-offer, with the list price attached |
 | `GET /api/receipts?limit=n` | settlement log: payer, amount, resource, tx hash |
@@ -100,13 +101,16 @@ Both priced resources run one shared gate, in this order: input `400` → rate l
 | `GET /api/metrics/daily?date=` | visits by source, settlements, volume, subscribers |
 | `GET /api/feed/settlements` | SSE feed of settlements as they happen. `/api/events` is an alias, but some ad blockers block that name |
 | `GET /api/device/status` · `GET /api/device/history?limit=n` | device twin health and ring buffer |
-| `GET /` | live demo page |
+| `GET /api/phone/feed` | the last minute of phone readings. A reading has a value only once someone has paid for it |
+| `GET /` · `GET /sensor` | live demo page and the phone's own page, in English and Turkish |
 
 ### Write
 
 | Route | Notes |
 |---|---|
 | `POST /api/subscribe` | consent-first email capture. An unticked consent box is a `400`, not a silent opt-in |
+| `POST /api/phone/pair` | make a phone the sensor. **Fails closed**: `503` without `PHONE_PAIR_CODE` configured |
+| `POST /api/phone/readings` | one reading, signed by the paired phone |
 | `POST /api/visit` | aggregate visit counter. No IP, user agent, cookie or session is stored |
 | `GET /api/subscribers.csv?token=` | subscriber export. **Fails closed**: `503` without `EXPORT_TOKEN` configured, `401` with a wrong token |
 
@@ -156,11 +160,31 @@ MAX_PER_CALL=0.002
 
 It discovers the seller, creates a signed mandate, then loops: check mandate → check budget → pay → record. `Ctrl+C` stops it cleanly.
 
-**7. Watch it:** open `http://127.0.0.1:8787`. Each settlement appears in Live Events.
+**7. Watch it:** open `http://127.0.0.1:8787`. Each settlement appears under Recent payments.
 
 **8. Deploy (optional):** `npx wrangler deploy`, then point `SELLER_URL` at the deployed URL.
 
 **9. Sign the Agent Card (optional):** `node scripts/generate-card-key.mjs --yes`. It stores the private key as a Worker secret without printing it, and prints the public key. Put that line in `.env` as `SELLER_CARD_PUBLIC_JWK`.
+
+---
+
+## A phone as the sensor, Claude as the buyer
+
+Added after the nine-week programme. The reasons behind it are in [`docs/post-sprint/`](./docs/post-sprint/PHONE-SENSOR-AND-AI-BUYER.md).
+
+**1. Create a pairing code** (deployed seller): `node scripts/generate-pair-code.mjs --yes`. It is shown once. For a local seller, put `PHONE_PAIR_CODE=ANY-CODE` in `.dev.vars` instead.
+
+**2. Connect a phone.** Open the demo page, scan the code on it, type the pairing code and lay the phone on a table. Motion sensors need `https`, so a real phone works with the deployed seller and not with `http://127.0.0.1`.
+
+**3. Connect Claude.** From the repository folder, with `.env` set up as for the agent:
+
+```powershell
+claude mcp add x402-buyer -- node "$PWD/buyer/mcp-server.mjs"
+```
+
+**4. Ask it something it cannot know:** *"Is the table vibrating?"* Claude lists what is for sale, buys the last 30 seconds and answers from them.
+
+Claude chooses whether to buy and what. The wallet key, `MAX_PER_CALL`, `DAILY_CAP` and the stop switch stay in `buyer/purchase.mjs`, where no tool can change them. To stop all buying at once, create an empty file named `STOP` in `buyer/`.
 
 ---
 
@@ -176,6 +200,7 @@ It discovers the seller, creates a signed mandate, then loops: check mandate →
 | `TICK_INTERVAL_MS` | `60000` | How often the DeviceTwin produces a reading; minimum 1000 |
 | `PRICE_PER_READING` | `$0.001` | Price of `/api/readings` |
 | `PRICE_PER_INFERENCE` | `$0.002` | Price of `/api/inference`. Higher on purpose, so `max_per_call` has a real decision to make |
+| `PRICE_PER_VIBRATION` | `$0.001` | Price of `/api/vibration` |
 | `RATE_LIMIT_QUOTA` / `RATE_LIMIT_WINDOW_S` | `10` / `60` | Requests per payer per window |
 | `IP_RATE_LIMIT_QUOTA` | `60` | Per-IP backstop. The payer address is unverified when the limiter runs, so a per-payer quota alone could be walked past by rotating addresses |
 | `USDC_ASSET` | Base Sepolia USDC | Asset the seller accepts |
@@ -187,6 +212,7 @@ It discovers the seller, creates a signed mandate, then loops: check mandate →
 | Secret | Purpose |
 | --- | --- |
 | `AGENT_CARD_SIGNING_KEY` | EC P-256 private JWK that signs the Agent Card. Create it with `scripts/generate-card-key.mjs`. Unset means an unsigned card and a `404` from `jwks.json` |
+| `PHONE_PAIR_CODE` | Typed on a phone to make it the sensor. Create it with `scripts/generate-pair-code.mjs`. Unset means no phone can connect |
 | `EXPORT_TOKEN` | Guards the subscriber export. Set with `npx wrangler secret put EXPORT_TOKEN`. Unset means the export returns `503` and exports nothing |
 
 ### Buyer (`.env`)
@@ -196,7 +222,7 @@ It discovers the seller, creates a signed mandate, then loops: check mandate →
 | `BUYER_PRIVATE_KEY` | **Yes** | Signs payment authorizations |
 | `SELLER_URL` | No | Seller base URL. Default `http://127.0.0.1:8787` |
 | `DAILY_CAP` | No | Max USDC over any rolling 24 hours |
-| `MAX_PER_CALL` | No | Max USDC for one call |
+| `MAX_PER_CALL` | No | Max USDC for one call. Applied to the amount being signed, not only to the advertised price |
 | `MANDATE_EXPIRY_HOURS` | No | Mandate lifetime, default 24 |
 | `LOOP_INTERVAL_MS` | No | Pause between purchases, default 30000 |
 | `BUYER_ENABLED` | No | Kill switch. `false` stops the loop within one iteration |
@@ -208,8 +234,8 @@ It discovers the seller, creates a signed mandate, then loops: check mandate →
 ## Verification
 
 ```bash
-npm test                          # 81 tests: 52 regression, 29 over HTTP
-node scripts/mutation-check.mjs   # put each known defect back; the suite must go red (11 of 11)
+npm test                          # 118 tests, no Cloudflare login needed
+node scripts/mutation-check.mjs   # put each known defect back; the suite must go red (16 of 16)
 npx tsc --noEmit
 ```
 
@@ -234,10 +260,12 @@ The suite is not general coverage. It pins the defects that were actually found,
 ```
 ├── src/                    the seller (Cloudflare Worker)
 │   ├── index.ts            router: every route
-│   ├── paid-route.ts       THE payment gate, shared by both priced resources
+│   ├── paid-route.ts       THE payment gate, shared by every priced resource
 │   ├── mandate.ts          seller-side mandate verification (401 / 403)
 │   ├── rate-limiter.ts     Durable Object limiter, exact under concurrency
 │   ├── device-twin.ts      DeviceTwin Durable Object: alarm-driven telemetry
+│   ├── phone-sensor.ts     PhoneSensor Durable Object: signed readings from a real phone
+│   ├── phone-routes.ts     pairing, readings, public feed, the vibration product
 │   ├── inference.ts        pay-per-inference on Workers AI (needs a Cloudflare login, even locally)
 │   ├── agent-card.ts       A2A Agent Card and JWKS
 │   ├── card-signing.ts     JWS-over-JCS card signing (A2A v1.0 §8.4)
@@ -245,9 +273,14 @@ The suite is not general coverage. It pins the defects that were actually found,
 │   ├── payers.ts           who paid: ours vs external
 │   ├── metrics.ts          aggregate funnel counters, no identifiers
 │   ├── subscribe.ts        consent-first email capture, fail-closed export
-│   ├── demo.ts             live demo page and SSE feed
+│   ├── demo.ts             SSE settlement feed
 │   └── types.ts
+├── web/                    demo page and phone page (static, English and Turkish)
 ├── buyer/                  the buyer (Node)
+│   ├── purchase.mjs        one purchase, every check before the money; used by all buyers
+│   ├── mcp-server.mjs      lets Claude buy
+│   ├── verify-readings.mjs check vibration data against the phone's signatures
+│   ├── ledger.mjs          the append-only purchase record
 │   ├── agent.mjs           autonomous loop: mandate, cap, kill switch, negotiation
 │   ├── budget.mjs          rolling 24 h spend
 │   ├── mandate.mjs         create and verify mandates
@@ -256,8 +289,8 @@ The suite is not general coverage. It pins the defects that were actually found,
 │   ├── soak.mjs            timed unattended run → docs/soak-runs/
 │   ├── x402-harness.mjs    shared helper for the scripts below
 │   └── test_*.mjs          manual checks against a real facilitator
-├── test/                   vitest: regressions.spec.ts, http.spec.ts
-├── scripts/                mutation-check · generate-card-key · backup-kv · dev-local (no-account local seller)
+├── test/                   vitest: regressions, http, phone, buyer, web
+├── scripts/                mutation-check · generate-card-key · generate-pair-code · build-web · backup-kv · dev-local (no-account local seller)
 ├── docs/                   verification, open items, weekly logs, memos,
 │                           content drafts, evidence (map: docs/README.md)
 ├── wrangler.jsonc          Worker config: DOs, KV, AI, vars

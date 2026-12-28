@@ -7,6 +7,7 @@
  * Paid (x402 gate: 400 input → 429 rate → 401 identity → 403 mandate → 402 → 503)
  *   GET  /api/readings              one DeviceTwin reading            $0.001
  *   GET  /api/inference?text=       one Workers AI classification     $0.002
+ *   GET  /api/vibration             last 30 s from a real phone       $0.001
  *   GET  /reading                   week 2 legacy route, kept as evidence
  *
  * Free
@@ -19,16 +20,19 @@
  *   GET  /api/device/status             DeviceTwin health
  *   GET  /api/device/history            DeviceTwin ring buffer
  *   GET  /api/feed/settlements          SSE settlement feed (also /api/events)
- *   GET  /                              live demo page
+ *   GET  /api/phone/feed                phone readings; a value only once paid for
+ *   GET  /, /sensor                     demo page and phone page (static, from web/)
  *
  * Write
  *   POST /api/visit                     aggregate visit counter, no identifiers
+ *   POST /api/phone/pair                pair a phone — fails closed without PHONE_PAIR_CODE
+ *   POST /api/phone/readings            one signed reading from the paired phone
  *   POST /api/subscribe                 consent-first email capture
  *   GET  /api/subscribers/count         aggregate only
  *   GET  /api/subscribers.csv           export — fails closed without EXPORT_TOKEN
  *
- * Durable Objects exported here: DeviceTwin (telemetry, knows nothing about
- * money) and RateLimiter (one instance per bucket, exact under concurrency).
+ * Durable Objects exported here: DeviceTwin (simulated telemetry, knows nothing
+ * about money), PhoneSensor (a real phone, same rule) and RateLimiter (one instance per bucket, exact under concurrency).
  */
 
 import { Hono, type MiddlewareHandler } from "hono";
@@ -37,11 +41,20 @@ import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import type { Env } from "./types";
 import { DeviceTwin } from "./device-twin";
+import { PhoneSensor } from "./phone-sensor";
 import { RateLimiter } from "./rate-limiter";
 import { agentCardHandler, jwksHandler } from "./agent-card";
-import { demoPageHandler, sseHandler } from "./demo";
+import { sseHandler } from "./demo";
 import { createPaidRoute, rejectReplay, isSettledReceipt, DOCS_URL } from "./paid-route";
 import { inferenceHandler, validateInferenceInput } from "./inference";
+import {
+  pairHandler,
+  phoneFeedHandler,
+  phoneReadingHandler,
+  recordVibrationSale,
+  requirePhoneOnline,
+  vibrationHandler,
+} from "./phone-routes";
 import { visitHandler, dailyMetricsHandler } from "./metrics";
 import { payersHandler } from "./payers";
 import { negotiateHandler } from "./negotiate";
@@ -51,7 +64,7 @@ import {
   subscriberCountHandler,
 } from "./subscribe";
 
-export { DeviceTwin, RateLimiter };
+export { DeviceTwin, PhoneSensor, RateLimiter };
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -101,9 +114,9 @@ function getTwin(c: any) {
 }
 
 // ---------------------------------------------------------------------------
-// Priced resources — one gate, two products
+// Priced resources — one gate, three products
 //
-// Both routes get identical protection (rate limit, identity, mandate, payment
+// Every route gets identical protection (rate limit, identity, mandate, payment
 // screen, settlement, receipt, fail-closed) because they share one middleware.
 // Adding a third resource is a config object, not a copy of the payment logic.
 // ---------------------------------------------------------------------------
@@ -128,6 +141,19 @@ app.use(
     validate: validateInferenceInput,
   })
 );
+
+app.use("/api/vibration", requirePhoneOnline);
+app.use(
+  "/api/vibration",
+  createPaidRoute({
+    routeKey: "GET /api/vibration",
+    priceVar: "PRICE_PER_VIBRATION",
+    description: "The last 30 seconds of vibration from a real phone",
+    resource: "vibration",
+    onSettled: recordVibrationSale,
+  })
+);
+app.get("/api/vibration", vibrationHandler);
 
 app.get("/api/inference", async (c) => {
   const replay = await rejectReplay(c);
@@ -175,6 +201,10 @@ app.get("/api/device/history", async (c) => {
   }
 });
 
+app.post("/api/phone/pair", pairHandler);
+app.post("/api/phone/readings", phoneReadingHandler);
+app.get("/api/phone/feed", phoneFeedHandler);
+
 // ---------------------------------------------------------------------------
 // Receipts endpoint
 // ---------------------------------------------------------------------------
@@ -220,7 +250,7 @@ app.get("/api/subscribers/count", subscriberCountHandler);
 app.get("/api/subscribers.csv", exportSubscribersHandler);
 
 // ---------------------------------------------------------------------------
-// Demo page + SSE feed
+// SSE feed. The pages themselves are static assets: see web/ and wrangler.jsonc.
 // ---------------------------------------------------------------------------
 
 // The demo page uses /api/feed/settlements. On 2026-09-14 a browser extension
@@ -231,6 +261,5 @@ app.get("/api/subscribers.csv", exportSubscribersHandler);
 app.get("/api/feed/settlements", sseHandler);
 app.get("/api/events", sseHandler);
 app.get("/favicon.ico", (c) => c.body(null, 204));
-app.get("/", demoPageHandler);
 
 export default app;

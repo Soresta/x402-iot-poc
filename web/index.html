@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>x402 sensor: software buys this data</title>
+  <meta name="description" content="A phone measures vibration. An AI agent pays $0.001 to read it. Live, on the Base Sepolia testnet." />
+  <meta name="theme-color" content="#eef2f0" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%230b6b4f' d='M1 9h3v6H1zM6.500 1h3v14h-3zM12 6h3v9h-3z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <a class="skip" href="#live" data-t="skip">Skip to the live chart</a>
+
+  <header class="bar">
+    <span class="brand">x402 sensor</span>
+    <span class="testnet" data-t="testnet">Testnet, no real value</span>
+    <div class="lang" role="group" aria-label="Language / Dil">
+      <button type="button" data-lang="en" lang="en">English</button>
+      <button type="button" data-lang="tr" lang="tr">Türkçe</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1><span data-t="title1">Software buys this data.</span> <span data-t="title2">No person pays.</span></h1>
+      <p class="lede" data-t="lede">A phone measures vibration once a second. Each mark below is one reading, and its value stays hidden until an agent pays for it. One payment of $0.001 opens the last 30 seconds.</p>
+    </section>
+
+    <section id="live" class="live" aria-labelledby="live-h">
+      <div class="live-head">
+        <h2 id="live-h" data-t="liveTitle">Vibration, last 60 seconds</h2>
+        <p id="phone-status" class="status" aria-live="polite"></p>
+      </div>
+      <div id="chart" class="chart" role="img">
+        <div id="grid" class="grid" aria-hidden="true"></div>
+        <div class="strip"><div id="track" class="track"></div></div>
+        <div id="tip" class="tip" hidden></div>
+      </div>
+      <div id="axis" class="axis" aria-hidden="true"><span data-t="ago">60 s ago</span><span data-t="now">now</span></div>
+      <ul id="legend" class="legend">
+        <li><i class="key paid"></i><span data-t="legendPaid">Paid for: peak in m/s²</span></li>
+        <li><i class="key"></i><span data-t="legendUnpaid">Not paid for: value hidden</span></li>
+      </ul>
+      <div id="offline" class="offline" hidden>
+        <div id="qr" class="qr"></div>
+        <div>
+          <h3 data-t="offlineTitle">No phone is connected</h3>
+          <p data-t="offlineText">There is nothing to sell right now, so a buyer is turned away before it is asked to pay.</p>
+          <p><span data-t="offlineHow">To connect one, scan the code with a phone and enter the pairing code:</span> <a id="sensor-link" href="/sensor"></a></p>
+        </div>
+      </div>
+    </section>
+
+    <div class="pair">
+      <section aria-labelledby="buy-h">
+        <h2 id="buy-h" data-t="buyTitle">Latest purchase</h2>
+        <p id="buy-who" class="sub"></p>
+        <ol id="steps" class="steps"></ol>
+      </section>
+      <section aria-labelledby="cap-h">
+        <h2 id="cap-h" data-t="capTitle">The buyer's own limit</h2>
+        <p id="cap-line" class="cap-line"></p>
+        <div class="meter"><div id="cap-fill"></div></div>
+        <p class="sub" data-t="capText">The limit is part of the buyer's code. When it is reached, the buyer refuses to pay, whatever the AI asks for.</p>
+      </section>
+    </div>
+
+    <section aria-labelledby="pay-h">
+      <div class="live-head">
+        <h2 id="pay-h" data-t="payTitle">Recent payments</h2>
+        <p id="outside" class="status"></p>
+      </div>
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="pay-h">
+        <table>
+          <thead><tr>
+            <th scope="col" data-t="thTime">Time</th>
+            <th scope="col" data-t="thProduct">Product</th>
+            <th scope="col" data-t="thBuyer">Buyer</th>
+            <th scope="col" class="num" data-t="thAmount">Amount</th>
+            <th scope="col" data-t="thTx">Transaction</th>
+          </tr></thead>
+          <tbody id="payments"></tbody>
+        </table>
+      </div>
+      <p id="payments-note" class="sub" role="status"></p>
+    </section>
+
+    <section class="signup" aria-labelledby="sign-h">
+      <div>
+        <h2 id="sign-h" data-t="signTitle">Get the notes</h2>
+        <p data-t="signText">What works when software pays software: what we shipped, what broke, and the numbers behind it.</p>
+      </div>
+      <form id="signup" novalidate>
+        <label for="email" data-t="signEmail">Email address</label>
+        <div class="row">
+          <input id="email" name="email" type="email" autocomplete="email" required aria-describedby="sign-status" />
+          <button type="submit" data-t="signButton">Send me the notes</button>
+        </div>
+        <label class="consent"><input id="consent" type="checkbox" required /><span data-t="signConsent">Yes, email me the notes. I can unsubscribe by replying to any of them. You store my address and nothing else.</span></label>
+        <p id="sign-status" role="status"></p>
+      </form>
+    </section>
+  </main>
+
+  <footer>
+    <a href="https://github.com/Soresta/x402-iot-poc" data-t="fSource">Source code</a>
+    <a href="https://github.com/Soresta/x402-iot-poc/blob/main/QUICKSTART.md" data-t="fPay">Pay it yourself</a>
+    <a href="/.well-known/agent-card.json" data-t="fCard">What agents read</a>
+    <a href="https://github.com/Soresta/x402-iot-poc/blob/main/docs/research-board/AGENTIC-PAYMENTS-BOARD.md" data-t="fBoard">Research board</a>
+  </footer>
+  <script type="module" src="/assets/demo.js"></script>
+</body>
+</html>

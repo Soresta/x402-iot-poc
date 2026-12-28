@@ -16,7 +16,10 @@
  * of them differs from what it was before.
  *
  * Run: node scripts/mutation-check.mjs
- * Takes a few minutes: the suite runs once per mutation.
+ * Takes a few minutes: the suite runs once per mutation. To split the work, copy
+ * the repository and run a share in each copy: --shard 1/3, --shard 2/3, --shard 3/3.
+ * Never two at once in the same folder: they would mutate each other's files. Give
+ * each copy its own node_modules or Vite cacheDir, or they corrupt a shared cache.
  */
 
 import { execSync } from "node:child_process";
@@ -26,7 +29,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const MUTATIONS = [
+const ALL_MUTATIONS = [
   {
     name: "W3 header name: seller reads only X-PAYMENT",
     file: "src/paid-route.ts",
@@ -93,14 +96,51 @@ const MUTATIONS = [
     from: `  if (!env.RATE_LIMITER) return null; // binding absent: payment is still verified downstream`,
     to: `  return null; // mutation: limiter switched off`,
   },
+  {
+    name: "Buyer signs whatever amount the 402 asks for",
+    file: "buyer/purchase.mjs",
+    from: `        Number(t.amount ?? t.maxAmountRequired) <= toAtomic(maxUsdc)`,
+    to: `        true`,
+  },
+  {
+    name: "Buyer: simultaneous purchases both fit under the cap",
+    file: "buyer/purchase.mjs",
+    from: `  const run = queue.then(() => buy(p));`,
+    to: `  const run = buy(p);`,
+  },
+  {
+    name: "Phone: readings accepted without a valid signature",
+    file: "src/phone-sensor.ts",
+    from: `    if (!key || !(await verifyReading(key, payload as string, signature))) {`,
+    to: `    if (!key) {`,
+  },
+  {
+    name: "Phone: the free feed leaks unsold values",
+    file: "src/phone-sensor.ts",
+    from: `    : { seq: r.seq, ts: r.ts, sold: false };`,
+    to: `    : { seq: r.seq, ts: r.ts, sold: false, rms: r.rms, peak: r.peak };`,
+  },
+  {
+    name: "Phone: old readings sold as live",
+    file: "src/phone-sensor.ts",
+    from: `Date.now() - Date.parse(newest.ts) <= PHONE_FRESH_MS;`,
+    to: `true;`,
+  },
 ];
+
+const shardArg = process.argv[process.argv.indexOf("--shard") + 1] ?? "";
+const [, shard, shards] = shardArg.match(/^(\d+)\/(\d+)$/) ?? [null, 1, 1];
+const MUTATIONS = ALL_MUTATIONS.filter((_, i) => i % Number(shards) === Number(shard) - 1);
 
 function runSuite() {
   try {
     execSync("npx vitest run", { cwd: ROOT, stdio: "pipe", shell: true, timeout: 600_000 });
     return "green";
-  } catch {
-    return "red";
+  } catch (err) {
+    // Red means a test ran and failed. A suite that never started also exits
+    // non-zero, and used to be counted as a caught mutation.
+    const output = String(err.stdout ?? "").replace(/\x1b\[[0-9;]*m/g, "");
+    return /^\s*Tests\s.*\d+ failed/m.test(output) ? "red" : "broken";
   }
 }
 
@@ -116,8 +156,9 @@ for (const m of MUTATIONS) {
 }
 
 console.log("Baseline: the suite must be green before any mutation…");
-if (runSuite() !== "green") {
-  console.error("Suite is red on unmutated code. Fix that first; mutation results would mean nothing.");
+const baseline = runSuite();
+if (baseline !== "green") {
+  console.error(`Suite is ${baseline} on unmutated code. Fix that first; mutation results would mean nothing.`);
   process.exit(2);
 }
 console.log("Baseline green.\n");
@@ -135,7 +176,11 @@ for (const m of MUTATIONS) {
     const verdict = runSuite();
     results.push({
       name: m.name,
-      outcome: verdict === "red" ? "CAUGHT — suite went red" : "MISSED — suite stayed green",
+      outcome: {
+        red: "CAUGHT — a test failed",
+        green: "MISSED — suite stayed green",
+        broken: "NO RESULT — the suite did not run",
+      }[verdict],
     });
   } finally {
     writeFileSync(join(ROOT, m.file), raw, "utf8");

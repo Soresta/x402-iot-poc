@@ -16,15 +16,11 @@
  */
 
 import "dotenv/config";
-import { wrapFetchWithPayment, decodePaymentResponseHeader } from "@x402/fetch";
-import { x402Client } from "@x402/core/client";
-import { registerExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
 import { createMandate, verifyMandate, checkPriceInScope } from "./mandate.mjs";
-import { spentInWindow } from "./budget.mjs";
-import { verifyCard } from "./card-verify.mjs";
+import { discoverOffers, purchase } from "./purchase.mjs";
+import { fileLedger } from "./ledger.mjs";
 import { readBuyerPrivateKey } from "./buyer-key.mjs";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
 
@@ -81,32 +77,8 @@ console.log(`[agent] Daily cap: $${DAILY_CAP} USDC | Max per call: $${MAX_PER_CA
 console.log(`[agent] Loop interval: ${LOOP_INTERVAL_MS}ms`);
 console.log(`[agent] Kill switch: set BUYER_ENABLED=false to stop`);
 
-// x402 client
-const client = new x402Client();
-registerExactEvmScheme(client, { signer: account });
-const paidFetch = wrapFetchWithPayment(fetch, client);
-
-// ---------------------------------------------------------------------------
-// Ledger helpers
-// ---------------------------------------------------------------------------
-
-function appendLedger(entry) {
-  const line = JSON.stringify(entry) + "\n";
-  appendFileSync(LEDGER_PATH, line, "utf8");
-}
-
-/** Spend over the last 24 hours — a rolling window, not the UTC calendar day. */
-function readRunningTotal() {
-  if (!existsSync(LEDGER_PATH)) return 0;
-  const entries = [];
-  for (const line of readFileSync(LEDGER_PATH, "utf8").split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    try {
-      entries.push(JSON.parse(line));
-    } catch {}
-  }
-  return spentInWindow(entries, Date.now());
-}
+const ledger = fileLedger(LEDGER_PATH);
+const appendLedger = ledger.append;
 
 // ---------------------------------------------------------------------------
 // Mandate (created once at startup, re-verified every iteration)
@@ -127,7 +99,6 @@ console.log(`[agent] Mandate created. Expiry: ${mandateExpiry}`);
 
 // The seller verifies this too (identity 401 / authorization 403). Week 3
 // checked the mandate on the buyer only, which is an honour system.
-const mandateHeader = Buffer.from(JSON.stringify(mandate), "utf8").toString("base64");
 
 // ---------------------------------------------------------------------------
 // Backoff state
@@ -150,43 +121,14 @@ function backoffMs(errors) {
 let cardTrustWarned = false;
 
 async function discoverSeller() {
-  const res = await fetch(`${SELLER_URL}/.well-known/agent-card.json`);
-  if (!res.ok) throw new Error(`agent-card fetch failed: ${res.status}`);
-  const card = await res.json();
-
-  // Verify the card before believing any price in it — when we have a key to
-  // verify against. A failure here is not a transient error to retry: someone is
-  // serving a card this seller did not sign.
-  if (SELLER_CARD_PUBLIC_JWK) {
-    const verdict = await verifyCard(card, SELLER_CARD_PUBLIC_JWK);
-    if (!verdict.ok) {
-      const err = new Error(`Agent Card rejected: ${verdict.reason}`);
-      err.code = verdict.reason;
-      throw err;
-    }
-  } else if (!cardTrustWarned) {
+  // With a pinned key, the card is verified before any price in it is believed. A
+  // failure is not a transient error to retry: someone is serving a card this
+  // seller did not sign.
+  if (!SELLER_CARD_PUBLIC_JWK && !cardTrustWarned) {
     console.warn("[agent] Agent Card NOT verified — no SELLER_CARD_PUBLIC_JWK pinned. Trusting TLS alone.");
     cardTrustWarned = true;
   }
-
-  const skills = card.skills ?? [];
-  if (skills.length === 0) throw new Error("agent-card has no skills");
-
-  // The seller may advertise several priced resources. Take them all; the loop
-  // rotates through whichever ones this mandate can afford.
-  return skills.map((skill) => {
-    const priceStr = skill.payment?.price || "$0.001";
-    return {
-      id: skill.id,
-      priceStr,
-      price: parseFloat(priceStr.replace(/[^0-9.]/g, "")),
-      resource: skill.payment?.resource || `${SELLER_URL}/api/readings`,
-      // Inference needs an input; a reading does not.
-      query: skill.inputModes?.includes("text/plain")
-        ? `?text=${encodeURIComponent("machine payments, observed from the inside")}`
-        : "",
-    };
-  });
+  return discoverOffers(SELLER_URL, { cardKey: SELLER_CARD_PUBLIC_JWK });
 }
 
 // Rotates across resources so a long run exercises every one of them.
@@ -264,108 +206,29 @@ async function onePurchase() {
 
   const offer = affordable[resourceCursor % affordable.length];
   resourceCursor++;
-  const { price, priceStr, resource: resourceUrl, id: skillId, query } = offer;
-  const resource = `${resourceUrl}${query}`;
+  const { priceStr, id: skillId, takesText } = offer;
 
-  // 4. Check daily budget cap BEFORE payment attempt
-  const runningTotal = readRunningTotal();
-  if (runningTotal + price > DAILY_CAP) {
-    console.log(
-      `[agent] DAILY CAP REACHED. spent=${runningTotal.toFixed(4)} + price=${price} > cap=${DAILY_CAP}. Stopping.`
-    );
-    appendLedger({
-      ts: new Date().toISOString(),
-      result: "cap_reached",
-      runningTotal,
-      price,
-      daily_cap: DAILY_CAP,
-    });
-    return "cap_reached";
+  // 4 and 5. Cap, payment and ledger, in the same code Claude buys through.
+  console.log(`[agent] Paying ${priceStr} for ${skillId}`);
+  const bought = await purchase({
+    offer,
+    query: takesText ? `?text=${encodeURIComponent("machine payments, observed from the inside")}` : "",
+    account,
+    mandate,
+    ledger,
+    isStopped: () => process.env.BUYER_ENABLED === "false",
+  });
+
+  if (bought.result !== "success") {
+    console.error(`[agent] ${bought.result}: ${bought.detail ?? ""}`);
+    // A lost response backs off like any other network trouble; it is already
+    // counted against the cap.
+    return bought.result === "payment_unconfirmed" ? "network_error" : bought.result;
   }
 
-  // 5. Pay and consume
+  const { data, txHash, spent } = bought;
   console.log(
-    `[agent] Paying ${priceStr} for ${skillId} (running total: $${runningTotal.toFixed(4)})`
-  );
-
-  let res;
-  try {
-    res = await paidFetch(resource, {
-      method: "GET",
-      headers: { "X-Agent-Mandate": mandateHeader },
-    });
-  } catch (err) {
-    // The payment may have gone through with only the response lost. Observed on
-    // 2026-09-11: the laptop went to sleep mid-request, the seller settled and
-    // logged a receipt, and the buyer saw "fetch failed" and recorded nothing, so
-    // its cap undercounted. Count it as spent. Overcounting a cap is the safe way
-    // to be wrong; the tx, if any, is in the seller's /api/receipts.
-    console.error(`[agent] Network error: ${err.message}. Counting ${price} against the cap as unconfirmed.`);
-    appendLedger({
-      ts: new Date().toISOString(),
-      skill: skillId,
-      price,
-      result: "payment_unconfirmed",
-      reason: err.message,
-    });
-    return "network_error";
-  }
-
-  if (res.status === 503) {
-    const body = await res.text();
-    console.error(`[agent] Seller 503: ${body}`);
-    return "seller_503";
-  }
-
-  if (res.status === 401 || res.status === 403) {
-    const body = await res.text();
-    console.error(`[agent] Seller refused our mandate (${res.status}): ${body}`);
-    appendLedger({ ts: new Date().toISOString(), result: "mandate_refused", status: res.status, body });
-    return "mandate_refused";
-  }
-
-  if (res.status === 429) {
-    const body = await res.text();
-    console.warn(`[agent] Rate limited (429): ${body}`);
-    return "rate_limited";
-  }
-
-  if (res.status !== 200) {
-    const body = await res.text();
-    console.error(`[agent] Unexpected status ${res.status}: ${body}`);
-    return "unexpected_status";
-  }
-
-  // A 200 means the seller settled. A body that does not parse must not stop
-  // the payment from being recorded.
-  let data = {};
-  try {
-    data = await res.json();
-  } catch {}
-  const paymentResponseHeader = res.headers.get("payment-response");
-
-  let txHash = null;
-  if (paymentResponseHeader) {
-    try {
-      const decoded = decodePaymentResponseHeader(paymentResponseHeader);
-      txHash = decoded?.transaction || null;
-    } catch {}
-  }
-
-  const newTotal = runningTotal + price;
-  const ledgerEntry = {
-    ts: new Date().toISOString(),
-    skill: skillId,
-    seq: data.seq ?? null,
-    price,
-    txHash,
-    runningTotal: parseFloat(newTotal.toFixed(6)),
-    result: "success",
-  };
-  appendLedger(ledgerEntry);
-
-  console.log(
-    `[agent] ✅ Purchased ${skillId}${data.seq !== undefined ? ` seq=${data.seq}` : ` (${data.label ?? "ok"})`} | tx=${txHash ? txHash.slice(0, 12) + "…" : "null"} | total=$${newTotal.toFixed(4)}`
+    `[agent] ✅ Purchased ${skillId}${data.seq !== undefined ? ` seq=${data.seq}` : ` (${data.label ?? "ok"})`} | tx=${txHash ? txHash.slice(0, 12) + "…" : "null"} | total=$${spent.toFixed(4)}`
   );
   if (txHash) {
     console.log(`[agent]    Explorer: https://sepolia.basescan.org/tx/${txHash}`);
@@ -402,6 +265,7 @@ while (running) {
     result === "mandate_invalid" ||
     result === "scope_rejected" ||
     result === "mandate_refused" ||
+    result === "terms_refused" ||
     result === "card_rejected"
   ) {
     console.log(`[agent] Stopping loop: ${result}`);

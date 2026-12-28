@@ -32,6 +32,8 @@ export interface MandateBody {
   currency: string;
   expiry: string;
   nonce: string;
+  /** Self-declared: which software holds this mandate, e.g. "claude-mcp". */
+  agent?: string;
 }
 
 export interface SignedMandate {

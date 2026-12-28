@@ -52,6 +52,17 @@ export interface Env {
   // compute costs more to produce than a stored measurement
   PRICE_PER_INFERENCE: string;
 
+  // Price for the last 30 seconds of phone vibration, e.g. "$0.001"
+  PRICE_PER_VIBRATION: string;
+
+  // The phone that acts as a real sensor
+  PHONE_SENSOR: DurableObjectNamespace<import("./phone-sensor").PhoneSensor>;
+
+  // Secret typed on the phone to pair it. Create one with
+  //   node scripts/generate-pair-code.mjs --yes
+  // Unset → pairing answers 503 and no phone can connect.
+  PHONE_PAIR_CODE?: string;
+
   // Rate-limit quota per window, e.g. "10"
   RATE_LIMIT_QUOTA: string;
 

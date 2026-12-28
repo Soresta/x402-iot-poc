@@ -157,7 +157,7 @@ human approved.
 https://x402-iot-poc.akifk-x402-26.workers.dev
 ```
 
-Your wallet appears in **Who is paying**, marked `external` — the demo's own
+Your wallet appears under **Recent payments**, marked `outside`. The demo's own
 wallets are marked `ours`, so you can tell the difference between real adoption
 and us buying from ourselves.
 
@@ -176,12 +176,13 @@ carries a signed spending mandate, buys from every resource it can afford, and
 logs each purchase. It has a daily cap and a kill switch (`BUYER_ENABLED=false`),
 because an autonomous thing that spends money without both is a bug.
 
-There are two things on sale, at different prices:
+Two things are always on sale, and a third while a phone is connected:
 
 | Resource | Price | What you get |
 |---|---:|---|
 | `/api/readings` | $0.001 | one simulated sensor reading |
 | `/api/inference` | $0.002 | one sentiment classification |
+| `/api/vibration` | $0.001 | the last 30 seconds of vibration from a real phone |
 
 The price gap is deliberate. A mandate authorized for $0.001 readings gets
 `403 mandate_scope_exceeded` when it reaches for the $0.002 compute — try it by

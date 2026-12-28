@@ -12,7 +12,7 @@ and NOT VERIFIED rows stay here with their real state. Status as of
 ## 1. Automated
 
 ```bash
-npm test                          # vitest — 81 tests: 52 regression, 29 over HTTP
+npm test                          # vitest: 118 tests
 node scripts/mutation-check.mjs   # reintroduce each known defect; the suite must go red
 npx tsc --noEmit                  # typecheck
 ```
@@ -25,11 +25,14 @@ npx tsc --noEmit                  # typecheck
 - `test/http.spec.ts` goes through `SELF.fetch`, so the real routing, the real
   middleware and the real Durable Objects are in the path. No facilitator or chain
   call is made, so the run is deterministic and moves no funds.
+- Added 2026-12-28: `test/phone.spec.ts` (pairing, signed readings, what the public
+  sees before a payment), `test/buyer.spec.ts` (the buyer against sellers that
+  misbehave) and `test/web.spec.ts` (the vibration calculation, both languages complete).
 
 ### Mutation check: does the suite catch the bugs it claims to?
 
 `scripts/mutation-check.mjs` puts each defect back into the source, one at a time,
-and expects the suite to fail. **Last run: 11 of 11 caught.**
+and expects the suite to fail. **Last run: 16 of 16 caught** (2026-12-28).
 
 | # | Mutation | Defect it reintroduces |
 |---|---|---|
@@ -44,6 +47,11 @@ and expects the suite to fail. **Last run: 11 of 11 caught.**
 | 9 | Lost-response payments uncounted, `cap_reached` counted | Cap undercounts real spend |
 | 10 | Live feed replays the latest settlement | One payment shown 31 times |
 | 11 | Rate limiter switched off | Quota not enforced |
+| 12 | Buyer signs any amount the `402` asks for | Spending limits hold only against honest sellers |
+| 13 | Simultaneous purchases not queued | Cap exceeded when two purchases start together |
+| 14 | Phone signature not checked | Anyone can invent sensor data |
+| 15 | Free feed carries unsold values | The public page gives away what the API sells |
+| 16 | Old phone readings treated as live | Paying for a sensor that is no longer there |
 
 The mutation check once caught its own test. Its first run reported mutation 9 as
 **MISSED**: the fixture's amounts happened to sum to the same total with and

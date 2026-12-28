@@ -13,6 +13,7 @@
 
 import type { Context } from "hono";
 import type { Env } from "./types";
+import { phoneStub } from "./phone-routes";
 import { signCard, publicJwk, thumbprint } from "./card-signing";
 
 /** The configured signing key, or null. A malformed secret is treated as absent. */
@@ -29,16 +30,26 @@ function signingKey(env: Env): JsonWebKey | null {
 export async function agentCardHandler(c: Context<{ Bindings: Env }>) {
   const baseUrl = new URL(c.req.url).origin;
 
+  // Advertise the phone only while it is live. A buyer that walks the whole card
+  // should not be sent to a product that can only answer 503.
+  let phoneOnline = false;
+  try {
+    phoneOnline = await phoneStub(c.env).isOnline();
+  } catch {
+    // Discovery of the other products must not depend on the phone.
+  }
+
   const card = {
     // A2A Agent Card v0.2.5 shape
     schema_version: "0.2.5",
     name: "x402-iot-sensor-seller",
     description:
-      "Sells simulated IoT sensor readings and sentiment-classification runs over " +
+      "Sells simulated IoT sensor readings, sentiment-classification runs and, while a " +
+      "phone is connected, real vibration readings over " +
       "the x402 HTTP payment protocol. " +
       "TESTNET only — Base Sepolia. No real value.",
     url: baseUrl,
-    version: "5.0.0",
+    version: "6.0.0",
     documentationUrl: "https://github.com/Soresta/x402-iot-poc",
     provider: {
       organization: "x402-iot-poc internship project",
@@ -89,6 +100,30 @@ export async function agentCardHandler(c: Context<{ Bindings: Env }>) {
           resource: `${baseUrl}/api/inference`,
         },
       },
+      ...(phoneOnline
+        ? [
+            {
+              id: "sell-vibration",
+              name: "Live Vibration",
+              description:
+                "Returns the last 30 seconds of vibration (rms and peak, m/s²) measured by a " +
+                "real phone, one signed reading per second. Listed only while the phone is " +
+                "connected. Payment required per request via x402 protocol.",
+              inputModes: ["none"],
+              outputModes: ["application/json"],
+              payment: {
+                protocol: "x402",
+                scheme: "exact",
+                network: "eip155:84532",
+                asset: "USDC",
+                price: c.env.PRICE_PER_VIBRATION,
+                payTo: c.env.PAY_TO,
+                facilitator: c.env.FACILITATOR_URL,
+                resource: `${baseUrl}/api/vibration`,
+              },
+            },
+          ]
+        : []),
     ],
     // Endpoints the buyer agent needs to know
     endpoints: {

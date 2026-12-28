@@ -29,6 +29,7 @@ const DOCS_URL = "https://github.com/Soresta/x402-iot-poc#errors";
 const RESOURCES: Record<string, { priceVar: string; path: string }> = {
   readings: { priceVar: "PRICE_PER_READING", path: "/api/readings" },
   inference: { priceVar: "PRICE_PER_INFERENCE", path: "/api/inference" },
+  vibration: { priceVar: "PRICE_PER_VIBRATION", path: "/api/vibration" },
 };
 
 /** "$0.001" → 0.001 */
